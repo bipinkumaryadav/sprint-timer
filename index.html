@@ -392,20 +392,30 @@ function onAudio(e) {
 }
 
 async function openCam() {
-  try {
-    stopSrc();
-    S.src = 'cam';
-    const st = await navigator.mediaDevices.getUserMedia({
-      video: {facingMode: {ideal: 'environment'}, width: {ideal: 1280}, height: {ideal: 720}, frameRate: {ideal: 60}},
-      audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: false}});
-    S.stream = st; v.srcObject = st; v.muted = true; await v.play();
-    await setupAudio(st);
-    afterOpen();
-    const fr = st.getVideoTracks()[0].getSettings().frameRate;
-    $('msg').textContent = `Camera on${fr ? ' at ' + Math.round(fr) + ' fps' : ''}. Draw the finish line, then tap Arm.`;
-  } catch (e) {
-    $('msg').textContent = 'Could not open the camera and microphone: ' + e.message + '. Allow both in the browser settings for this page.';
+  stopSrc();
+  S.src = 'cam';
+  const hi = {facingMode: {ideal: 'environment'}, width: {ideal: 1280}, height: {ideal: 720}, frameRate: {ideal: 60}};
+  const au = {echoCancellation: false, noiseSuppression: false, autoGainControl: false};
+  const tries = [{video: hi, audio: au}, {video: {facingMode: 'environment'}, audio: true}, {video: hi}, {video: true}];
+  let st = null, err = null;
+  for (const c of tries) {
+    try { st = await navigator.mediaDevices.getUserMedia(c); break; } catch (e) { err = e; if (e.name === 'NotAllowedError' && c.audio) continue; if (e.name === 'NotAllowedError') break; }
   }
+  if (!st) {
+    let tip = 'Allow Camera (and Microphone) for this site: tap the icon left of the address, then Permissions. Also check phone Settings > Apps > Chrome > Permissions.';
+    if (/; wv\)|FBAN|FBAV|Instagram|WhatsApp|Line\//.test(navigator.userAgent)) tip = 'This link opened inside another app, which blocks the camera. Open it in Chrome (or Safari): use the menu and pick "Open in browser".';
+    if (!window.isSecureContext) tip = 'The page must be opened over https.';
+    $('msg').textContent = `Could not open the camera (${err ? err.name + ': ' + err.message : 'unknown error'}). ${tip}`;
+    return;
+  }
+  try {
+    S.stream = st; v.srcObject = st; v.muted = true; v.setAttribute('playsinline', ''); await v.play();
+  } catch (e) { $('msg').textContent = 'Camera opened but the preview did not start: ' + e.message + '. Tap Start camera again.'; }
+  const hasMic = st.getAudioTracks().length > 0;
+  if (hasMic) await setupAudio(st);
+  afterOpen();
+  const fr = st.getVideoTracks()[0].getSettings().frameRate;
+  $('msg').textContent = `Camera on${fr ? ' at ' + Math.round(fr) + ' fps' : ''}.` + (hasMic ? ' Draw the finish line, then tap Arm.' : ' Microphone is blocked, so the sound start will not work: use "My first movement" or "Tap GO", or allow the microphone and tap Start camera again.');
 }
 function stopSrc() {
   if (S.stream) { for (const t of S.stream.getTracks()) t.stop(); S.stream = null; }
