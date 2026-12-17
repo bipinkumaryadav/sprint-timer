@@ -716,8 +716,6 @@ function drawRec(t) {
   const W = rc.width, H = rc.height, u = Math.min(W, H) / 100;
   rx.drawImage(v, 0, 0, W, H);
   rx.lineCap = 'round';
-  if (S.fin) { rx.strokeStyle = S.tFin != null && t >= S.tFin ? '#1f9d55' : '#ff5a3c'; rx.lineWidth = Math.max(2, u * 0.7); rx.beginPath(); rx.moveTo(S.fin[0][0] * W, S.fin[0][1] * H); rx.lineTo(S.fin[1][0] * W, S.fin[1][1] * H); rx.stroke(); }
-  if (S.box && ($('startMode').value === 'move' || $('startMode').value === 'both')) { rx.strokeStyle = '#ffd84a'; rx.lineWidth = Math.max(1.5, u * 0.35); const a = S.box[0], b = S.box[1]; rx.strokeRect(Math.min(a[0], b[0]) * W, Math.min(a[1], b[1]) * H, Math.abs(b[0] - a[0]) * W, Math.abs(b[1] - a[1]) * H); }
   let txt = '0.00', bg = 'rgba(16,20,24,.8)';
   if (S.tStart != null && t >= S.tStart) txt = ((Math.min(t, S.tFin != null ? S.tFin : t) - S.tStart) / 1000).toFixed(2);
   if (S.tFin != null && t >= S.tFin) bg = 'rgba(31,157,85,.92)';
