@@ -1,0 +1,686 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sprint timer</title>
+<meta name="description" content="Live sprint timer for your phone: starts on the gun sound or your first movement, stops when you cross a finish line drawn on the camera view, and estimates distance and the 100 m mark.">
+<meta name="theme-color" content="#c4432d">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#101418);--ink:light-dark(#101418,#eef1f4);--mut:light-dark(#5a636c,#9aa4ad);--line:light-dark(#e3e6ea,#262c33);--card:light-dark(#f4f5f7,#181d23);--red:#c4432d;--yel:#ffd84a;--grn:#1f9d55}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Manrope,system-ui,sans-serif;overflow-x:clip}
+header{background:var(--red);color:#fff;padding:10px 16px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header h1{font-size:20px;margin:0;font-weight:800;flex:1}
+main{max-width:1240px;margin:0 auto;padding:12px 12px 40px;display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){main{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}}
+button,select,input{font:inherit;font-size:16px}
+button{min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-weight:700;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
+button.pri{background:var(--red);border-color:var(--red);color:#fff}
+button.on{background:var(--yel);border-color:var(--yel);color:#101418}
+button:disabled{opacity:.45}
+header button{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.35);color:#fff;min-height:40px}
+header button.on{background:#fff;color:var(--red)}
+input[type=number],select{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:6px 10px;width:100%}
+input[type=range]{width:100%}
+#stage{position:relative;background:#000;border-radius:14px;overflow:hidden;height:min(68vh,760px);touch-action:manipulation}
+#stage video,#ov{position:absolute;inset:0;width:100%;height:100%}
+#stage video{object-fit:contain}
+#ov{touch-action:none}
+#clock{position:absolute;left:10px;top:10px;background:rgba(16,20,24,.78);color:#fff;border-radius:12px;padding:6px 14px;font-weight:800;font-size:44px;line-height:1.1;font-variant-numeric:tabular-nums;pointer-events:none}
+#chip{position:absolute;right:10px;top:10px;border-radius:999px;padding:4px 12px;font-weight:800;font-size:14px;background:#fff;color:#101418;pointer-events:none}
+#hint{position:absolute;left:10px;right:10px;bottom:10px;background:var(--yel);color:#101418;border-radius:10px;padding:8px 12px;font-weight:700;font-size:15px;display:none;pointer-events:none}
+#empty{position:absolute;inset:0;display:grid;place-items:center;color:#cfd5db;text-align:center;padding:20px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row>button{flex:1 1 auto}
+.big{font-size:20px;min-height:56px}
+section{background:var(--card);border-radius:14px;padding:12px 14px}
+section h2{font-size:17px;margin:0 0 8px;font-weight:800}
+details{background:var(--card);border-radius:14px;padding:4px 14px}
+details[open]{padding-bottom:12px}
+summary{font-weight:800;min-height:44px;display:flex;align-items:center;cursor:pointer}
+label{display:block;font-size:14px;color:var(--mut);margin:8px 0 4px}
+.st{font-size:14px;color:var(--mut)}
+.ok{color:var(--grn);font-weight:700}
+#res{background:var(--yel);color:#101418;border-radius:14px;padding:12px 16px}
+#res .t{font-size:52px;font-weight:800;line-height:1.05;font-variant-numeric:tabular-nums}
+#res table{width:100%;border-collapse:collapse;font-size:15px;margin-top:6px}
+#res td{padding:3px 0;border-top:1px solid rgba(16,20,24,.15)}
+#res td+td{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+.rv{display:grid;gap:6px;margin-top:10px}
+.rv canvas{width:100%;background:#000;border-radius:10px;max-height:260px;object-fit:contain}
+#meter{height:10px;background:var(--line);border-radius:6px;overflow:hidden}
+#meter i{display:block;height:100%;width:0;background:var(--grn)}
+#hist{font-size:14px;width:100%;border-collapse:collapse}
+#hist td{padding:6px 4px;border-top:1px solid var(--line)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+#side{display:grid;gap:12px;align-content:start}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Sprint timer</h1>
+  <button id="bCam" class="on">Live camera</button>
+  <button id="bFile">Video file</button>
+  <input id="fileIn" type="file" accept="video/*" hidden>
+</header>
+<main>
+  <div>
+    <div id="stage">
+      <video id="vid" playsinline muted></video>
+      <canvas id="ov"></canvas>
+      <div id="empty"><div><b>Put the phone on a stand at the finish line, facing back up the track.</b><br>Tap <b>Start camera</b> below.</div></div>
+      <div id="clock">0.00</div>
+      <div id="chip">OFF</div>
+      <div id="hint"></div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button id="bOpen" class="pri big">Start camera</button>
+      <button id="bArm" class="big" disabled>Arm</button>
+      <button id="bStop" class="big" disabled>Stop</button>
+    </div>
+    <p class="st" id="msg">1. Draw the finish line. 2. Pick how the clock starts. 3. Tap Arm, then run.</p>
+  </div>
+
+  <div id="side">
+    <div id="res" hidden>
+      <div class="t" id="resT">0.00 s</div>
+      <table id="resTbl"></table>
+      <div class="row" style="margin-top:8px">
+        <button id="bCopy">Copy result</button>
+        <button id="bSaveVid" hidden>Save video</button>
+      </div>
+    </div>
+
+    <section id="rvBox" hidden>
+      <h2>Check the frames</h2>
+      <p class="st" style="margin:0">If the app picked a frame too early or late, step to the right one and tap Use this frame.</p>
+      <div class="rv" id="rvS" hidden>
+        <b>Start (first movement)</b>
+        <canvas id="cS"></canvas>
+        <div class="row"><button data-rv="S" data-d="-1">‹ Frame</button><span class="st" id="lS"></span><button data-rv="S" data-d="1">Frame ›</button><button data-use="S">Use this frame</button></div>
+      </div>
+      <div class="rv" id="rvF" hidden>
+        <b>Finish (line crossing)</b>
+        <canvas id="cF"></canvas>
+        <div class="row"><button data-rv="F" data-d="-1">‹ Frame</button><span class="st" id="lF"></span><button data-rv="F" data-d="1">Frame ›</button><button data-use="F">Use this frame</button></div>
+      </div>
+    </section>
+
+    <details open id="dFin">
+      <summary>1. Finish line</summary>
+      <p class="st" style="margin:0 0 8px">Tap the two ends of the finish line across your lane only. A shorter line reacts better.</p>
+      <div class="row"><button id="bFin">Draw finish line</button></div>
+      <p class="st" id="sFin">Not set</p>
+      <label for="finSens">Finish sensitivity (lower = triggers on smaller changes)</label>
+      <input id="finSens" type="range" min="0" max="30" value="10">
+    </details>
+
+    <details open id="dStart">
+      <summary>2. How the clock starts</summary>
+      <select id="startMode" aria-label="Start mode">
+        <option value="sound">Gun or clap sound</option>
+        <option value="move">My first movement (start box)</option>
+        <option value="both">Sound, and show my reaction time</option>
+        <option value="tap">Tap Go on the phone</option>
+      </select>
+      <div id="sndBox">
+        <label>Sound level (green bar) and trigger sensitivity</label>
+        <div id="meter"><i></i></div>
+        <input id="sndSens" type="range" min="0" max="24" value="12" aria-label="Sound sensitivity">
+        <label for="startDist">Distance from phone to the start line (m), for sound delay</label>
+        <input id="startDist" type="number" min="0" max="500" step="1" value="100">
+        <p class="st" id="sDelay"></p>
+      </div>
+      <div id="movBox">
+        <p class="st" style="margin:6px 0">Tap two corners of a box around you in the set position. Keep the box tight.</p>
+        <div class="row"><button id="bBox">Draw start box</button></div>
+        <p class="st" id="sBox">Not set</p>
+        <label for="movSens">Movement sensitivity (lower = triggers on smaller movements)</label>
+        <input id="movSens" type="range" min="0" max="30" value="10">
+      </div>
+      <div id="tapBox" hidden><div class="row" style="margin-top:8px"><button id="bGo" class="pri big" disabled>GO</button></div></div>
+    </details>
+
+    <details id="dDist">
+      <summary>3. Distance and 100 m mark (optional)</summary>
+      <p class="st" style="margin:0 0 8px">Tap 2 points on the left lane line, then 2 on the right lane line, far and near. Then enter how far the phone is from the finish line (pace it or use a tape).</p>
+      <div class="row"><button id="bLane">Tap lane lines</button><button id="bSpot">Measure a spot</button></div>
+      <label for="camDist">Phone to finish line (m)</label>
+      <input id="camDist" type="number" min="0.5" max="100" step="0.1" value="5">
+      <label for="markDist">Better for long runs: put a cone or bag at a known distance before the finish, tap it, and enter that distance (m)</label>
+      <div class="two"><button id="bMark">Tap marker</button><input id="markDist" type="number" min="0" max="200" step="0.5" placeholder="e.g. 30"></div>
+      <label><input type="checkbox" id="showTicks" checked> Show 10 m marks and the 100 m line</label>
+      <p class="st" id="sDist">Needs the finish line and lane lines.</p>
+    </details>
+
+    <section>
+      <h2>Saved runs</h2>
+      <table id="hist"></table>
+      <div class="row" style="margin-top:8px"><button id="bClear">Clear list</button></div>
+    </section>
+  </div>
+</main>
+
+<script>
+{
+const $ = i => document.getElementById(i);
+const v = $('vid'), ov = $('ov'), oc = ov.getContext('2d');
+const S = {src: 'cam', stream: null, state: 'off', fin: null, box: null, lanes: [], spot: null, mode: null, tmp: [],
+  tStart: null, tGun: null, tMove: null, tFin: null, armT: 0, rec: null, chunks: [], vidBlob: null,
+  bufS: [], bufF: [], post: 0, rvS: 0, rvF: 0, evS: -1, evF: -1, fileURL: null};
+const SPD = 343;
+const DBG = location.hash === '#debug' ? (window.sprintDbg = []) : null;
+
+// ---------- settings memory ----------
+const KEY = 'sprintTimer.v1';
+function loadCfg() {
+  try {
+    const c = JSON.parse(localStorage.getItem(KEY) || '{}');
+    for (const k of ['finSens', 'movSens', 'sndSens', 'startDist', 'camDist', 'markDist', 'startMode']) if (c[k] != null) $(k).value = c[k];
+    if (c.showTicks != null) $('showTicks').checked = c.showTicks;
+    if (c.fin) S.fin = c.fin;
+    if (c.box) S.box = c.box;
+    if (c.lanes) S.lanes = c.lanes;
+    if (c.mark) S.mark = c.mark;
+  } catch (e) {}
+}
+function saveCfg() {
+  try {
+    const c = {fin: S.fin, box: S.box, lanes: S.lanes, mark: S.mark, showTicks: $('showTicks').checked};
+    for (const k of ['finSens', 'movSens', 'sndSens', 'startDist', 'camDist', 'markDist', 'startMode']) c[k] = $(k).value;
+    localStorage.setItem(KEY, JSON.stringify(c));
+  } catch (e) {}
+}
+
+// ---------- geometry ----------
+const vw = () => v.videoWidth || 1, vh = () => v.videoHeight || 1;
+const px = p => [p[0] * vw(), p[1] * vh()];
+function viewRect() {
+  const cw = ov.clientWidth, ch = ov.clientHeight, s = Math.min(cw / vw(), ch / vh());
+  return {s, x: (cw - vw() * s) / 2, y: (ch - vh() * s) / 2};
+}
+function toScreen(p) { const r = viewRect(), q = px(p); return [r.x + q[0] * r.s, r.y + q[1] * r.s]; }
+function inter(a, b, c, d) {
+  const x1 = a[0], y1 = a[1], x2 = b[0], y2 = b[1], x3 = c[0], y3 = c[1], x4 = d[0], y4 = d[1];
+  const den = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4);
+  if (Math.abs(den) < 1e-9) return null;
+  const t = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / den;
+  return [x1 + t * (x2 - x1), y1 + t * (y2 - y1)];
+}
+// Ground model: flat track, distance from phone Z = K / (distance below horizon line).
+function model() {
+  if (!S.fin || S.lanes.length < 4) return null;
+  const L = S.lanes.map(px), V = inter(L[0], L[1], L[2], L[3]);
+  if (!V) return null;
+  const a = px(S.fin[0]), b = px(S.fin[1]);
+  let u = [b[0] - a[0], b[1] - a[1]]; const n0 = Math.hypot(u[0], u[1]); u = [u[0] / n0, u[1] / n0];
+  let nr = [-u[1], u[0]]; if (nr[1] < 0) nr = [-nr[0], -nr[1]];
+  const dep0 = p => (p[0] - V[0]) * nr[0] + (p[1] - V[1]) * nr[1];
+  const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], dF = dep0(mid);
+  const camD = parseFloat($('camDist').value) || 5, mD = parseFloat($('markDist').value);
+  let h0 = 0;
+  if (S.mark && mD > 0) { const dM = dep0(px(S.mark)); if (dM > 0 && dM < dF) h0 = (camD * dF - (camD + mD) * dM) / (camD - (camD + mD)); if (h0 >= dM - 0.5) h0 = 0; }
+  const dep = p => dep0(p) - h0, dF2 = dF - h0;
+  if (dF2 <= 2) return null;
+  const K = camD * dF2;
+  return {V: [V[0] + nr[0] * h0, V[1] + nr[1] * h0], u, nr, dep, dF: dF2, K, camD, L,
+    fromFin: p => { const d = dep(p); return d > 0.5 ? K / d - camD : Infinity; },
+    depthAt: D => K / (camD + D)};
+}
+function spotDist(pN) {
+  const m = model(); if (!m) return null;
+  const p = px(pN), d = m.dep(p), e = Math.max(1.5, vh() * 0.003);
+  if (d <= e) return {d: Infinity};
+  return {d: m.K / d - m.camD, lo: m.K / (d + e) - m.camD, hi: m.K / (d - e) - m.camD};
+}
+
+// ---------- drawing ----------
+function draw() {
+  const dpr = devicePixelRatio || 1, cw = ov.clientWidth, ch = ov.clientHeight;
+  if (ov.width !== Math.round(cw * dpr)) { ov.width = Math.round(cw * dpr); ov.height = Math.round(ch * dpr); }
+  oc.setTransform(dpr, 0, 0, dpr, 0, 0); oc.clearRect(0, 0, cw, ch);
+  if (!v.videoWidth) return;
+  oc.lineCap = 'round'; oc.font = '700 13px Manrope,sans-serif';
+  const line = (a, b, col, w) => { const p = toScreen(a), q = toScreen(b); oc.strokeStyle = col; oc.lineWidth = w; oc.beginPath(); oc.moveTo(p[0], p[1]); oc.lineTo(q[0], q[1]); oc.stroke(); };
+  const lab = (p, t, col) => { const s = toScreen(p); oc.fillStyle = 'rgba(16,20,24,.75)'; const w = oc.measureText(t).width + 10; oc.fillRect(s[0] - w / 2, s[1] - 22, w, 18); oc.fillStyle = col; oc.textAlign = 'center'; oc.fillText(t, s[0], s[1] - 8); };
+  for (let i = 0; i + 1 < S.lanes.length; i += 2) line(S.lanes[i], S.lanes[i + 1], '#5ec8ff', 2);
+  const m = model();
+  if (m && $('showTicks').checked) {
+    const marks = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+    for (const D of marks) {
+      const d = m.depthAt(D), c = [m.V[0] + m.nr[0] * d, m.V[1] + m.nr[1] * d];
+      const p1 = inter(c, [c[0] + m.u[0], c[1] + m.u[1]], m.L[0], m.L[1]), p2 = inter(c, [c[0] + m.u[0], c[1] + m.u[1]], m.L[2], m.L[3]);
+      if (!p1 || !p2) continue;
+      const ext = (p, q, f) => [p[0] + (p[0] - q[0]) * f, p[1] + (p[1] - q[1]) * f];
+      const A = ext(p1, p2, 0.4), B = ext(p2, p1, 0.4), An = [A[0] / vw(), A[1] / vh()], Bn = [B[0] / vw(), B[1] / vh()];
+      if (D === 100) { line(An, Bn, '#ffd84a', 3); lab(Bn, '100 m', '#ffd84a'); } else if (D % 20 === 0) { line(An, Bn, 'rgba(255,255,255,.55)', 1); lab(Bn, D + ' m', '#fff'); }
+    }
+  }
+  if (S.fin) { line(S.fin[0], S.fin[1], S.state === 'done' ? '#1f9d55' : '#ff5a3c', 4); lab(S.fin[1], 'FINISH', '#ffd84a'); }
+  if (S.box) {
+    const a = toScreen(S.box[0]), b = toScreen(S.box[1]);
+    oc.strokeStyle = '#ffd84a'; oc.lineWidth = 2; oc.strokeRect(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]));
+    const sd = spotDist([(S.box[0][0] + S.box[1][0]) / 2, Math.max(S.box[0][1], S.box[1][1])]);
+    lab([Math.min(S.box[0][0], S.box[1][0]) + Math.abs(S.box[1][0] - S.box[0][0]) / 2, Math.min(S.box[0][1], S.box[1][1])], sd && isFinite(sd.d) ? 'START ' + sd.d.toFixed(0) + ' m' : 'START', '#ffd84a');
+  }
+  if (S.spot) { const s = toScreen(S.spot); oc.fillStyle = '#ffd84a'; oc.beginPath(); oc.arc(s[0], s[1], 6, 0, 7); oc.fill(); const sd = spotDist(S.spot); if (sd) lab(S.spot, isFinite(sd.d) ? sd.d.toFixed(1) + ' m to finish' : 'beyond horizon', '#ffd84a'); }
+  if (S.mark) { const s = toScreen(S.mark); oc.fillStyle = '#5ec8ff'; oc.beginPath(); oc.arc(s[0], s[1], 6, 0, 7); oc.fill(); }
+  for (const p of S.tmp) { const s = toScreen(p); oc.fillStyle = '#ffd84a'; oc.beginPath(); oc.arc(s[0], s[1], 7, 0, 7); oc.fill(); }
+}
+const ro = new ResizeObserver(draw); ro.observe(ov);
+
+// ---------- tapping on the camera view ----------
+const HINTS = {fin: ['Tap the LEFT end of the finish line', 'Tap the RIGHT end of the finish line'],
+  box: ['Tap the top-left corner around you at the start', 'Tap the bottom-right corner (at your feet)'],
+  lane: ['Left lane line: tap a FAR point', 'Left lane line: tap a NEAR point', 'Right lane line: tap a FAR point', 'Right lane line: tap a NEAR point'],
+  spot: ['Tap any spot on the track'], mark: ['Tap the bottom of the marker']};
+function setMode(m) {
+  S.mode = S.mode === m ? null : m; S.tmp = [];
+  for (const [b, k] of [['bFin', 'fin'], ['bBox', 'box'], ['bLane', 'lane'], ['bSpot', 'spot'], ['bMark', 'mark']]) $(b).classList.toggle('on', S.mode === k);
+  showHint(); draw();
+}
+function showHint() { const h = $('hint'); if (S.mode) { h.textContent = HINTS[S.mode][S.tmp.length]; h.style.display = 'block'; } else h.style.display = 'none'; }
+ov.addEventListener('pointerdown', e => {
+  if (!S.mode || !v.videoWidth) return;
+  const r = ov.getBoundingClientRect(), vr = viewRect();
+  const x = (e.clientX - r.left - vr.x) / vr.s / vw(), y = (e.clientY - r.top - vr.y) / vr.s / vh();
+  if (x < 0 || x > 1 || y < 0 || y > 1) return;
+  S.tmp.push([x, y]);
+  const need = {fin: 2, box: 2, lane: 4, spot: 1, mark: 1}[S.mode];
+  if (S.tmp.length >= need) {
+    if (S.mode === 'fin') S.fin = S.tmp[0][0] <= S.tmp[1][0] ? S.tmp : [S.tmp[1], S.tmp[0]];
+    if (S.mode === 'box') S.box = S.tmp;
+    if (S.mode === 'lane') S.lanes = S.tmp;
+    if (S.mode === 'spot') S.spot = S.tmp[0];
+    if (S.mode === 'mark') S.mark = S.tmp[0];
+    const m = S.mode; S.mode = null; S.tmp = []; setMode(null); S.mode = null;
+    for (const b of ['bFin', 'bBox', 'bLane', 'bSpot', 'bMark']) $(b).classList.remove('on');
+    if (m !== 'spot') saveCfg();
+    prepROI(); status();
+  }
+  showHint(); draw();
+});
+$('bFin').onclick = () => setMode('fin');
+$('bBox').onclick = () => setMode('box');
+$('bLane').onclick = () => setMode('lane');
+$('bSpot').onclick = () => setMode('spot');
+$('bMark').onclick = () => setMode('mark');
+
+function status() {
+  $('sFin').innerHTML = S.fin ? '<span class="ok">Set</span>' : 'Not set';
+  $('sBox').innerHTML = S.box ? '<span class="ok">Set</span>' : 'Not set';
+  const md = $('startMode').value;
+  $('sndBox').hidden = !(md === 'sound' || md === 'both');
+  $('movBox').hidden = !(md === 'move' || md === 'both');
+  $('tapBox').hidden = md !== 'tap';
+  const m = model();
+  let sd = parseFloat($('startDist').value) || 0;
+  if (m && S.box) { const d = spotDist([(S.box[0][0] + S.box[1][0]) / 2, Math.max(S.box[0][1], S.box[1][1])]); if (d && isFinite(d.d)) { sd = d.d + m.camD; } }
+  S.sndDelay = sd / SPD;
+  $('sDelay').textContent = `Sound takes ${(S.sndDelay * 1000).toFixed(0)} ms to reach the phone; the app subtracts this.`;
+  if (!m) $('sDist').textContent = 'Needs the finish line and lane lines.';
+  else {
+    let t = 'Calibrated. The yellow line on the camera view is about 100 m before the finish.';
+    if (S.box) { const d = spotDist([(S.box[0][0] + S.box[1][0]) / 2, Math.max(S.box[0][1], S.box[1][1])]); if (d && !isFinite(d.d)) t += ' Your start box is above the horizon of this calibration: re-check the lane lines or the marker.';
+      if (d && isFinite(d.d)) t += ` Your start box is about ${d.d.toFixed(0)} m from the finish (likely ${d.lo.toFixed(0)}–${isFinite(d.hi) ? d.hi.toFixed(0) : '?'} m).`; }
+    $('sDist').textContent = t;
+  }
+  $('bArm').disabled = !v.videoWidth || !S.fin;
+  draw();
+}
+for (const i of ['finSens', 'movSens', 'sndSens', 'startDist', 'camDist', 'markDist', 'startMode', 'showTicks']) $(i).addEventListener('input', () => { saveCfg(); status(); });
+
+// ---------- sources ----------
+let ac = null, wk = null, aSrc = null;
+async function setupAudio(streamOrVideo) {
+  try {
+    if (!ac) {
+      ac = new (window.AudioContext || window.webkitAudioContext)();
+      const code = `class P extends AudioWorkletProcessor{constructor(){super();this.bg=0;this.n0=0;this.k=12;this.cool=0;this.n=0;this.mx=0;this.port.onmessage=e=>{this.k=e.data.k}}
+process(inp){const c=inp[0]&&inp[0][0];if(!c)return true;let s=0,pk=0,ix=-1;for(let i=0;i<c.length;i++){const q=c[i]*c[i];s+=q;if(ix<0&&q>this.bg*this.k*2)ix=i}
+const e=s/c.length;if(e>this.mx)this.mx=e;
+if(this.cool>0)this.cool--;else if(this.n0>=200&&e>this.bg*this.k&&e>1e-5){this.port.postMessage({o:1,t:currentTime+(ix<0?0:ix)/sampleRate,e:e,bg:this.bg});this.cool=Math.round(sampleRate/128*0.4)}
+if(e<1e-10){}else if(this.n0<200){this.n0=(this.n0||0)+1;this.bg+=(e-this.bg)/this.n0}else if(e<this.bg*this.k)this.bg=this.bg*0.99+e*0.01;if(this.bg<1e-8)this.bg=1e-8;
+if(++this.n>=16){this.port.postMessage({lv:this.mx});this.n=0;this.mx=0}return true}}registerProcessor('onset',P)`;
+      await ac.audioWorklet.addModule(URL.createObjectURL(new Blob([code], {type: 'application/javascript'})));
+      wk = new AudioWorkletNode(ac, 'onset');
+      wk.port.onmessage = onAudio;
+      const g = ac.createGain(); g.gain.value = 0; wk.connect(g); g.connect(ac.destination);
+    }
+    if (aSrc) { try { aSrc.disconnect(); } catch (e) {} aSrc = null; }
+    if (streamOrVideo instanceof MediaStream) { if (streamOrVideo.getAudioTracks().length) aSrc = ac.createMediaStreamSource(streamOrVideo); }
+    else { if (!streamOrVideo._src) streamOrVideo._src = ac.createMediaElementSource(streamOrVideo); aSrc = streamOrVideo._src; aSrc.connect(ac.destination); }
+    if (aSrc) aSrc.connect(wk);
+    await ac.resume();
+    sendSens();
+  } catch (e) { $('msg').textContent = 'Sound detection is not available here: ' + e.message; }
+}
+function sendSens() { if (wk) wk.port.postMessage({k: Math.pow(10, (30 - $('sndSens').value) / 10)}); }
+$('sndSens').addEventListener('input', sendSens);
+
+// audio time -> app clock (ms)
+function audioToClock(t) {
+  const ts = ac.getOutputTimestamp ? ac.getOutputTimestamp() : null;
+  let perf = ts && ts.performanceTime ? ts.performanceTime + (t - ts.contextTime) * 1000 : performance.now() - (ac.currentTime - t) * 1000;
+  perf -= (ac.outputLatency || 0) * 1000 * 0; // input path: no correction available
+  if (S.src === 'cam') return perf;
+  const o = S.offs && S.offs.length ? S.offs.slice().sort((x, y) => x - y)[S.offs.length >> 1] : v.currentTime * 1000 - ac.currentTime * 1000;
+  return t * 1000 + o;
+}
+function onAudio(e) {
+  const d = e.data;
+  if (d.lv != null) { const db = 10 * Math.log10(d.lv + 1e-10); $('meter').firstChild.style.width = Math.max(0, Math.min(100, (db + 80) * 1.25)) + '%'; return; }
+  if (S.state !== 'armed') return;
+  const md = $('startMode').value;
+  if (md !== 'sound' && md !== 'both') return;
+  const tHeard = audioToClock(d.t);
+  if (DBG) DBG.push(['a', +(tHeard / 1000).toFixed(3), d.e, d.bg]);
+  if (tHeard < S.armT + 300) return;
+  S.tGun = tHeard - S.sndDelay * 1000;
+  startRun(S.tGun, 'Gun sound');
+}
+
+async function openCam() {
+  try {
+    stopSrc();
+    S.src = 'cam';
+    const st = await navigator.mediaDevices.getUserMedia({
+      video: {facingMode: {ideal: 'environment'}, width: {ideal: 1280}, height: {ideal: 720}, frameRate: {ideal: 60}},
+      audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: false}});
+    S.stream = st; v.srcObject = st; v.muted = true; await v.play();
+    await setupAudio(st);
+    afterOpen();
+    const fr = st.getVideoTracks()[0].getSettings().frameRate;
+    $('msg').textContent = `Camera on${fr ? ' at ' + Math.round(fr) + ' fps' : ''}. Draw the finish line, then tap Arm.`;
+  } catch (e) {
+    $('msg').textContent = 'Could not open the camera and microphone: ' + e.message + '. Allow both in the browser settings for this page.';
+  }
+}
+function stopSrc() {
+  if (S.stream) { for (const t of S.stream.getTracks()) t.stop(); S.stream = null; }
+  v.pause(); v.srcObject = null; v.removeAttribute('src');
+  if (S.fileURL) { URL.revokeObjectURL(S.fileURL); S.fileURL = null; }
+}
+async function openFile(f) {
+  stopSrc(); S.src = 'file';
+  S.fileURL = URL.createObjectURL(f); v.src = S.fileURL; v.muted = false; v.loop = false;
+  await new Promise(r => v.onloadedmetadata = r);
+  v.currentTime = 0;
+  await setupAudio(v);
+  afterOpen();
+  $('msg').textContent = 'Video loaded. Draw the finish line (pause anywhere to tap), then tap Arm: the video plays and is timed like live.';
+}
+function fitStage() { const st = $('stage'); if (v.videoWidth) st.style.height = Math.min(innerHeight * 0.68, 760, st.clientWidth * v.videoHeight / v.videoWidth) + 'px'; }
+addEventListener('resize', fitStage);
+v.addEventListener('resize', () => { fitStage(); prepROI(); draw(); });
+function afterOpen() {
+  fitStage();
+  $('empty').hidden = true; S.state = 'idle'; chip();
+  if (!S.loopOn) { S.loopOn = true; v.requestVideoFrameCallback(onFrame); }
+  prepROI(); status();
+}
+$('bOpen').onclick = () => S.src === 'cam' ? openCam() : $('fileIn').click();
+$('bCam').onclick = () => { $('bCam').classList.add('on'); $('bFile').classList.remove('on'); S.src = 'cam'; $('bOpen').textContent = 'Start camera'; openCam(); };
+$('bFile').onclick = () => { $('bFile').classList.add('on'); $('bCam').classList.remove('on'); S.src = 'file'; $('bOpen').textContent = 'Open video'; $('fileIn').click(); };
+$('fileIn').onchange = e => { const f = e.target.files[0]; if (f) openFile(f); e.target.value = ''; };
+
+// ---------- frame analysis ----------
+const cF = document.createElement('canvas'), xF = cF.getContext('2d', {willReadFrequently: true});
+const cB = document.createElement('canvas'), xB = cB.getContext('2d', {willReadFrequently: true});
+let R = null;
+function prepROI() {
+  R = null; if (!v.videoWidth) return;
+  R = {};
+  if (S.fin) {
+    const a = px(S.fin[0]), b = px(S.fin[1]), len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const pad = Math.max(12, len * 0.08);
+    const x0 = Math.max(0, Math.min(a[0], b[0]) - pad), x1 = Math.min(vw(), Math.max(a[0], b[0]) + pad);
+    const y0 = Math.max(0, Math.min(a[1], b[1]) - pad), y1 = Math.min(vh(), Math.max(a[1], b[1]) + pad);
+    const sc = Math.min(1, 320 / (x1 - x0));
+    cF.width = Math.max(8, Math.round((x1 - x0) * sc)); cF.height = Math.max(8, Math.round((y1 - y0) * sc));
+    const idx = [], n = Math.max(20, Math.round(len * sc));
+    const ux = (b[0] - a[0]) / len, uy = (b[1] - a[1]) / len; let nx = -uy, ny = ux; if (ny < 0) { nx = -nx; ny = -ny; }
+    for (let i = 0; i <= n; i++) for (const o of [-1, 0, 1, 2]) {
+      const x = Math.round((a[0] + (b[0] - a[0]) * i / n - x0) * sc + nx * o), y = Math.round((a[1] + (b[1] - a[1]) * i / n - y0) * sc + ny * o);
+      if (x >= 0 && y >= 0 && x < cF.width && y < cF.height) idx.push(y * cF.width + x);
+    }
+    R.f = {x0, y0, w: x1 - x0, h: y1 - y0, idx, ref: null, prev: null};
+  }
+  if (S.box) {
+    const a = px(S.box[0]), b = px(S.box[1]);
+    const x0 = Math.max(0, Math.min(a[0], b[0])), y0 = Math.max(0, Math.min(a[1], b[1]));
+    const w = Math.min(vw() - x0, Math.abs(b[0] - a[0])), h = Math.min(vh() - y0, Math.abs(b[1] - a[1]));
+    const sc = Math.min(1, 96 / Math.max(w, 1));
+    cB.width = Math.max(4, Math.round(w * sc)); cB.height = Math.max(4, Math.round(h * sc));
+    const cx = x0 + w / 2, cy = y0 + h / 2, W2 = Math.max(w * 3, 60), H2 = Math.max(h * 2.2, 60);
+    R.b = {x0, y0, w, h, ring: [], on: null, hits: 0,
+      vx: Math.max(0, cx - W2 / 2), vy: Math.max(0, cy - H2 / 2), vw: Math.min(W2, vw()), vh: Math.min(H2, vh())};
+  }
+}
+const gray = (d, i) => (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8;
+
+function clockOf(now, md) {
+  if (S.src === 'cam') return md.captureTime || md.expectedDisplayTime || now;
+  if (ac) { S.offs = S.offs || []; S.offs.push(md.mediaTime * 1000 - (ac.currentTime * 1000 - (performance.now() - now))); if (S.offs.length > 31) S.offs.shift(); }
+  return md.mediaTime * 1000;
+}
+async function keep(buf, t, sx, sy, sw, sh) {
+  try {
+    const sc = Math.min(1, 360 / sw);
+    const bm = await createImageBitmap(v, sx, sy, sw, sh, {resizeWidth: Math.max(8, Math.round(sw * sc)), resizeHeight: Math.max(8, Math.round(sh * sc))});
+    buf.push({t, bm});
+    if (buf.length > 400) { const o = buf.shift(); o.bm.close && o.bm.close(); }
+  } catch (e) {}
+}
+function onFrame(now, md) {
+  v.requestVideoFrameCallback(onFrame);
+  const t = clockOf(now, md);
+  S.lastT = t;
+  if (S.state === 'running' || S.state === 'armed') $('clock').textContent = S.state === 'running' ? ((t - S.tStart) / 1000).toFixed(2) : '0.00';
+  if (!R) return;
+  const live = S.state === 'armed' || S.state === 'running' || (S.state === 'done' && S.post > 0);
+  // start box: compare with the frame ~0.2 s earlier; a sustained change means you moved
+  const md0 = $('startMode').value;
+  if (R.b && (S.state === 'armed' || S.state === 'running' || S.post > 0) && (md0 === 'move' || md0 === 'both')) {
+    if (S.state === 'armed' || (S.state === 'running' && t - S.tStart < 1500)) keep(S.bufS, t, R.b.vx, R.b.vy, R.b.vw, R.b.vh);
+    if (S.bufS.length > 240) { const o = S.bufS.shift(); o.bm.close && o.bm.close(); }
+    xB.drawImage(v, R.b.x0, R.b.y0, R.b.w, R.b.h, 0, 0, cB.width, cB.height);
+    const d = xB.getImageData(0, 0, cB.width, cB.height).data, n = cB.width * cB.height, g = new Uint8Array(n);
+    for (let i = 0; i < n; i++) g[i] = gray(d, i);
+    const ring = R.b.ring;
+    ring.push({t, g});
+    while (ring.length > 2 && ring[1].t <= t - 200) ring.shift();
+    if (ring.length > 2 && ring[0].t <= t - 150 && S.tMove == null && (S.state === 'armed' || (S.state === 'running' && md0 === 'both'))) {
+      const r0 = ring[0].g; let c = 0;
+      for (let i = 0; i < n; i++) if (Math.abs(g[i] - r0[i]) > 12) c++;
+      const fr = c / n, trig = 0.015 + $('movSens').value * 0.0025;
+      if (DBG) DBG.push(['b', +(t / 1000).toFixed(3), +fr.toFixed(3)]);
+      if (fr > 0.004) { if (R.b.on == null) R.b.on = t; } else R.b.on = null;
+      if (fr > trig) R.b.hits++; else R.b.hits = 0;
+      if (R.b.hits >= 3 && R.b.on != null) {
+        S.tMove = R.b.on;
+        if (md0 === 'move') startRun(S.tMove, 'First movement'); else result();
+      }
+    }
+  }
+  // finish line: count pixels that changed colour or got brighter (a shadow only darkens)
+  if (R.f && live) {
+    keep(S.bufF, t, R.f.x0, R.f.y0, R.f.w, R.f.h);
+    if (S.bufF.length > 120 && S.state !== 'done') { const o = S.bufF.shift(); o.bm.close && o.bm.close(); }
+    xF.drawImage(v, R.f.x0, R.f.y0, R.f.w, R.f.h, 0, 0, cF.width, cF.height);
+    const d = xF.getImageData(0, 0, cF.width, cF.height).data, idx = R.f.idx, k = idx.length, g = new Float32Array(k * 3);
+    for (let i = 0; i < k; i++) { const j = idx[i] * 4; g[i * 3] = d[j]; g[i * 3 + 1] = d[j + 1]; g[i * 3 + 2] = d[j + 2]; }
+    if (!R.f.ref) R.f.ref = g.slice();
+    const ref = R.f.ref, chg = new Uint8Array(k);
+    let run = 0;
+    for (let i = 0; i < k; i++) {
+      const a = i * 3, cs = g[a] + g[a + 1] + g[a + 2], rs = ref[a] + ref[a + 1] + ref[a + 2];
+      if (Math.abs(cs - rs) / 3 <= 18) continue;
+      chg[i] = 1;
+      let cd = 0;
+      for (let q = 0; q < 3; q++) cd += Math.abs(g[a + q] / (cs + 1) - ref[a + q] / (rs + 1));
+      if (cs - rs > 45 || cd > 0.15) run++;
+    }
+    const frac = run / k, trig = 0.01 + $('finSens').value * 0.002;
+    if (DBG) DBG.push(['f', +(t / 1000).toFixed(3), +frac.toFixed(3)]);
+    if (S.state === 'running' && t - S.tStart > 2500 && frac > trig) finishRun(t);
+    else for (let i = 0; i < k; i++) if (!chg[i]) for (let q = 0; q < 3; q++) ref[i * 3 + q] += (g[i * 3 + q] - ref[i * 3 + q]) * 0.08;
+  }
+  if (S.post > 0 && S.state === 'done') { S.post--; if (S.post === 0) endCapture(); }
+}
+
+// ---------- run states ----------
+function chip() {
+  const c = $('chip'), map = {off: ['OFF', '#fff'], idle: ['READY', '#fff'], armed: ['ARMED', '#ffd84a'], running: ['RUNNING', '#ff5a3c'], done: ['FINISHED', '#1f9d55']};
+  const m = map[S.state]; c.textContent = m[0]; c.style.background = m[1]; c.style.color = S.state === 'running' || S.state === 'done' ? '#fff' : '#101418';
+}
+function clearRun() {
+  for (const b of S.bufS.concat(S.bufF)) b.bm.close && b.bm.close();
+  S.bufS = []; S.bufF = []; S.tStart = S.tGun = S.tMove = S.tFin = null; S.post = 0;
+  if (R && R.f) R.f.ref = null;
+  if (R && R.b) { R.b.ring = []; R.b.on = null; R.b.hits = 0; }
+}
+$('bArm').onclick = async () => {
+  if (S.state === 'armed' || S.state === 'running') return;
+  clearRun(); prepROI();
+  const md = $('startMode').value;
+  if ((md === 'move' || md === 'both') && !S.box) { $('msg').textContent = 'Draw the start box first, or pick another start mode.'; return; }
+  if (ac) { await ac.resume(); sendSens(); }
+  status();
+  S.state = 'armed'; S.armT = S.lastT || performance.now(); chip();
+  $('res').hidden = true; $('rvBox').hidden = true; $('bStop').disabled = false; $('bGo').disabled = false; $('bArm').disabled = true;
+  $('clock').textContent = '0.00';
+  startRec();
+  if (S.src === 'file') { S.armT = v.currentTime * 1000; v.play(); }
+  $('msg').textContent = {sound: 'Armed. Waiting for the gun or clap...', move: 'Armed. Waiting for your first movement...', both: 'Armed. Waiting for the gun or clap...', tap: 'Armed. Tap GO to start the clock.'}[md];
+};
+function startRun(t, why) {
+  if (S.state !== 'armed') return;
+  S.tStart = t; S.state = 'running'; S.why = why; chip();
+  $('msg').textContent = `Started by: ${why}. Clock stops at the finish line.`;
+}
+$('bGo').onclick = () => { if (S.state === 'armed') startRun(S.src === 'cam' ? performance.now() : v.currentTime * 1000, 'GO tap'); };
+function finishRun(t) {
+  if (S.state !== 'running') return;
+  S.tFin = t; S.state = 'done'; chip(); S.post = 30;
+  $('clock').textContent = ((S.tFin - S.tStart) / 1000).toFixed(2);
+  $('msg').textContent = 'Finished. Check the frames below if needed.';
+  result();
+}
+$('bStop').onclick = () => {
+  if (S.state === 'running') { finishRun(S.lastT); $('msg').textContent = 'Stopped by hand.'; }
+  else if (S.state === 'armed') { S.state = 'idle'; chip(); stopRec(); $('msg').textContent = 'Disarmed.'; }
+  else if (S.post > 0) { S.post = 0; endCapture(); }
+  $('bStop').disabled = S.state !== 'done' || S.post === 0;
+  $('bArm').disabled = !S.fin; $('bGo').disabled = true;
+  if (S.src === 'file' && S.state !== 'done') v.pause();
+};
+function endCapture() {
+  stopRec();
+  if (S.src === 'file') v.pause();
+  $('bStop').disabled = true; $('bArm').disabled = !S.fin; $('bGo').disabled = true;
+  openReview();
+}
+
+// ---------- recording ----------
+function startRec() {
+  S.vidBlob = null; $('bSaveVid').hidden = true;
+  if (S.src !== 'cam' || !window.MediaRecorder || !S.stream) return;
+  try {
+    const types = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
+    const tp = types.find(x => MediaRecorder.isTypeSupported(x)) || '';
+    S.chunks = []; S.rec = new MediaRecorder(S.stream, tp ? {mimeType: tp, videoBitsPerSecond: 6e6} : undefined);
+    S.rec.ondataavailable = e => e.data.size && S.chunks.push(e.data);
+    S.rec.onstop = () => { S.vidBlob = new Blob(S.chunks, {type: S.rec.mimeType}); $('bSaveVid').hidden = false; };
+    S.rec.start(1000);
+  } catch (e) { S.rec = null; }
+}
+function stopRec() { if (S.rec && S.rec.state !== 'inactive') S.rec.stop(); }
+$('bSaveVid').onclick = () => {
+  if (!S.vidBlob) return;
+  const ext = S.vidBlob.type.indexOf('mp4') > -1 ? 'mp4' : 'webm';
+  const a = document.createElement('a'); a.href = URL.createObjectURL(S.vidBlob); a.download = `sprint_${stamp()}.${ext}`; document.body.appendChild(a); a.click(); a.remove();
+};
+function stamp() { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; }
+
+// ---------- results ----------
+function result() {
+  if (S.tFin == null || S.tStart == null) return;
+  const T = (S.tFin - S.tStart) / 1000, rows = [];
+  rows.push(['Clock started by', S.why]);
+  if (S.tGun != null) rows.push(['Sound delay removed', (S.sndDelay * 1000).toFixed(0) + ' ms']);
+  if (S.tGun != null && S.tMove != null) rows.push(['Reaction time', ((S.tMove - S.tGun) / 1000).toFixed(3) + ' s']);
+  if (S.tMove != null && S.tGun != null) rows.push(['Time from first movement', ((S.tFin - S.tMove) / 1000).toFixed(2) + ' s']);
+  let dist = null;
+  const m = model();
+  if (m && S.box) { const d = spotDist([(S.box[0][0] + S.box[1][0]) / 2, Math.max(S.box[0][1], S.box[1][1])]); if (d && isFinite(d.d)) dist = d; }
+  if (dist) {
+    rows.push(['Distance (estimate)', `${dist.d.toFixed(0)} m (${dist.lo.toFixed(0)}–${isFinite(dist.hi) ? dist.hi.toFixed(0) : '?'})`]);
+    rows.push(['Average speed', `${(dist.d / T).toFixed(2)} m/s · ${(dist.d / T * 3.6).toFixed(1)} km/h`]);
+  }
+  $('resT').textContent = T.toFixed(2) + ' s';
+  $('resTbl').innerHTML = rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('');
+  $('res').hidden = false;
+  S.last = {when: new Date().toLocaleString(), time: T, how: S.why, react: S.tGun != null && S.tMove != null ? (S.tMove - S.tGun) / 1000 : null, dist: dist ? dist.d : null};
+  saveRun();
+}
+function saveRun() {
+  let h = []; try { h = JSON.parse(localStorage.getItem(KEY + '.runs') || '[]'); } catch (e) {}
+  if (S.last.id && h.length && h[0].id === S.last.id) h[0] = S.last; else { S.last.id = Date.now(); h.unshift(S.last); }
+  h = h.slice(0, 50);
+  try { localStorage.setItem(KEY + '.runs', JSON.stringify(h)); } catch (e) {}
+  hist();
+}
+function hist() {
+  let h = []; try { h = JSON.parse(localStorage.getItem(KEY + '.runs') || '[]'); } catch (e) {}
+  $('hist').innerHTML = h.length ? h.map(r => `<tr><td>${r.when}</td><td><b>${r.time.toFixed(2)} s</b></td><td>${r.react != null ? 'RT ' + r.react.toFixed(3) + ' s' : ''}${r.dist != null ? ' ' + r.dist.toFixed(0) + ' m' : ''}</td></tr>`).join('') : '<tr><td class="st">No runs yet.</td></tr>';
+}
+$('bClear').onclick = () => { try { localStorage.removeItem(KEY + '.runs'); } catch (e) {} hist(); };
+$('bCopy').onclick = async () => {
+  const txt = `Sprint ${$('resT').textContent}\n` + [...$('resTbl').rows].map(r => r.cells[0].textContent + ': ' + r.cells[1].textContent).join('\n');
+  try { await navigator.clipboard.writeText(txt); $('bCopy').textContent = 'Copied'; setTimeout(() => $('bCopy').textContent = 'Copy result', 1500); } catch (e) {}
+};
+
+// ---------- review ----------
+function nearest(buf, t) { let bi = 0, bd = 1e18; buf.forEach((b, i) => { const d = Math.abs(b.t - t); if (d < bd) { bd = d; bi = i; } }); return bi; }
+function openReview() {
+  const hasS = S.bufS.length && S.tMove != null, hasF = S.bufF.length && S.tFin != null;
+  $('rvS').hidden = !hasS; $('rvF').hidden = !hasF; $('rvBox').hidden = !(hasS || hasF);
+  if (hasS) { S.rvS = nearest(S.bufS, S.tMove); rvDraw('S'); }
+  if (hasF) { S.rvF = nearest(S.bufF, S.tFin); rvDraw('F'); }
+}
+function rvDraw(k) {
+  const buf = k === 'S' ? S.bufS : S.bufF, i = k === 'S' ? S.rvS : S.rvF, b = buf[i]; if (!b) return;
+  const c = $('c' + k); c.width = b.bm.width; c.height = b.bm.height; c.getContext('2d').drawImage(b.bm, 0, 0);
+  const ref = k === 'S' ? S.tMove : S.tFin, dt = (b.t - ref) / 1000;
+  $('l' + k).textContent = (dt >= 0 ? '+' : '') + dt.toFixed(3) + ' s';
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-rv],[data-use]'); if (!b) return;
+  if (b.dataset.rv) { const k = b.dataset.rv, buf = k === 'S' ? S.bufS : S.bufF, key = 'rv' + k; S[key] = Math.max(0, Math.min(buf.length - 1, S[key] + +b.dataset.d)); rvDraw(k); }
+  if (b.dataset.use) {
+    const k = b.dataset.use;
+    if (k === 'S') { const t = S.bufS[S.rvS].t; if (S.why === 'First movement') S.tStart = t; S.tMove = t; }
+    else S.tFin = S.bufF[S.rvF].t;
+    result(); rvDraw(k);
+  }
+});
+
+loadCfg(); status(); hist(); chip();
+if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) $('msg').textContent = 'This browser cannot open the camera here. Open the page over https in Chrome or Safari.';
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>
