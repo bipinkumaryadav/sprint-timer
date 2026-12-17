@@ -33,8 +33,11 @@ header button.on{background:#fff;color:var(--red)}
 input[type=number],select{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:6px 10px;width:100%}
 input[type=range]{width:100%}
 #stage{position:relative;background:#000;border-radius:14px;overflow:hidden;height:min(68vh,760px);touch-action:manipulation}
-#stage video,#ov{position:absolute;inset:0;width:100%;height:100%}
-#stage video{object-fit:contain}
+#ov{position:absolute;inset:0;width:100%;height:100%}
+#stage video{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:fill;max-width:none}
+#zoom{position:absolute;right:10px;top:50%;transform:translateY(-50%);display:grid;gap:8px}
+#zoom button{width:48px;min-height:48px;padding:0;border-radius:50%;background:rgba(16,20,24,.72);border-color:rgba(255,255,255,.4);color:#fff;font-size:22px}
+#zoom #zR{font-size:14px}
 #ov{touch-action:none}
 #clock{position:absolute;left:10px;top:10px;background:rgba(16,20,24,.78);color:#fff;border-radius:12px;padding:6px 14px;font-weight:800;font-size:44px;line-height:1.1;font-variant-numeric:tabular-nums;pointer-events:none}
 #chip{position:absolute;right:10px;top:10px;border-radius:999px;padding:4px 12px;font-weight:800;font-size:14px;background:#fff;color:#101418;pointer-events:none}
@@ -83,6 +86,7 @@ label{display:block;font-size:14px;color:var(--mut);margin:8px 0 4px}
       <div id="clock">0.00</div>
       <div id="chip">OFF</div>
       <div id="hint"></div>
+      <div id="zoom"><button id="zIn" aria-label="Zoom in">+</button><button id="zOut" aria-label="Zoom out">&minus;</button><button id="zR" aria-label="Reset zoom">1&times;</button></div>
     </div>
     <div class="row" style="margin-top:10px">
       <button id="bOpen" class="pri big">Start camera</button>
@@ -206,9 +210,32 @@ function saveCfg() {
 // ---------- geometry ----------
 const vw = () => v.videoWidth || 1, vh = () => v.videoHeight || 1;
 const px = p => [p[0] * vw(), p[1] * vh()];
+const VZ = {z: 1, cx: 0.5, cy: 0.5};
+function clampView() {
+  const cw = ov.clientWidth, ch = ov.clientHeight, s = Math.min(cw / vw(), ch / vh()) * VZ.z;
+  VZ.z = Math.max(1, Math.min(12, VZ.z));
+  const hw = cw / (2 * vw() * s), hh = ch / (2 * vh() * s);
+  VZ.cx = hw >= 0.5 ? 0.5 : Math.max(hw, Math.min(1 - hw, VZ.cx));
+  VZ.cy = hh >= 0.5 ? 0.5 : Math.max(hh, Math.min(1 - hh, VZ.cy));
+}
 function viewRect() {
-  const cw = ov.clientWidth, ch = ov.clientHeight, s = Math.min(cw / vw(), ch / vh());
-  return {s, x: (cw - vw() * s) / 2, y: (ch - vh() * s) / 2};
+  const cw = ov.clientWidth, ch = ov.clientHeight, s = Math.min(cw / vw(), ch / vh()) * VZ.z;
+  return {s, x: cw / 2 - VZ.cx * vw() * s, y: ch / 2 - VZ.cy * vh() * s};
+}
+function applyView() {
+  if (!v.videoWidth) return;
+  clampView();
+  const r = viewRect();
+  v.style.left = r.x + 'px'; v.style.top = r.y + 'px'; v.style.width = vw() * r.s + 'px'; v.style.height = vh() * r.s + 'px';
+  $('zR').textContent = VZ.z.toFixed(VZ.z < 10 ? 1 : 0).replace('.0', '') + '\u00d7';
+  draw();
+}
+// zoom by f keeping the screen point (sx, sy) fixed
+function zoomAt(f, sx, sy) {
+  const r = viewRect(), px0 = (sx - r.x) / r.s / vw(), py0 = (sy - r.y) / r.s / vh();
+  VZ.z *= f; clampView();
+  const r2 = viewRect(), px1 = (sx - r2.x) / r2.s / vw(), py1 = (sy - r2.y) / r2.s / vh();
+  VZ.cx += px0 - px1; VZ.cy += py0 - py1; applyView();
 }
 function toScreen(p) { const r = viewRect(), q = px(p); return [r.x + q[0] * r.s, r.y + q[1] * r.s]; }
 function inter(a, b, c, d) {
@@ -278,23 +305,25 @@ function draw() {
   if (S.mark) { const s = toScreen(S.mark); oc.fillStyle = '#5ec8ff'; oc.beginPath(); oc.arc(s[0], s[1], 6, 0, 7); oc.fill(); }
   for (const p of S.tmp) { const s = toScreen(p); oc.fillStyle = '#ffd84a'; oc.beginPath(); oc.arc(s[0], s[1], 7, 0, 7); oc.fill(); }
 }
-const ro = new ResizeObserver(draw); ro.observe(ov);
+const ro = new ResizeObserver(() => applyView()); ro.observe(ov);
 
 // ---------- tapping on the camera view ----------
 const HINTS = {fin: ['Tap the LEFT end of the finish line', 'Tap the RIGHT end of the finish line'],
   box: ['Tap the top-left corner around you at the start', 'Tap the bottom-right corner (at your feet)'],
   lane: ['Left lane line: tap a FAR point', 'Left lane line: tap a NEAR point', 'Right lane line: tap a FAR point', 'Right lane line: tap a NEAR point'],
   spot: ['Tap any spot on the track'], mark: ['Tap the bottom of the marker']};
+const ZH = ' (pinch or + to zoom, drag to move)';
 function setMode(m) {
   S.mode = S.mode === m ? null : m; S.tmp = [];
   for (const [b, k] of [['bFin', 'fin'], ['bBox', 'box'], ['bLane', 'lane'], ['bSpot', 'spot'], ['bMark', 'mark']]) $(b).classList.toggle('on', S.mode === k);
   showHint(); draw();
 }
-function showHint() { const h = $('hint'); if (S.mode) { h.textContent = HINTS[S.mode][S.tmp.length]; h.style.display = 'block'; } else h.style.display = 'none'; }
-ov.addEventListener('pointerdown', e => {
+function showHint() { const h = $('hint'); if (S.mode) { h.textContent = HINTS[S.mode][S.tmp.length] + ZH; h.style.display = 'block'; } else h.style.display = 'none'; }
+const PT = new Map(); let gest = null;
+function tapAt(cx, cy) {
   if (!S.mode || !v.videoWidth) return;
   const r = ov.getBoundingClientRect(), vr = viewRect();
-  const x = (e.clientX - r.left - vr.x) / vr.s / vw(), y = (e.clientY - r.top - vr.y) / vr.s / vh();
+  const x = (cx - r.left - vr.x) / vr.s / vw(), y = (cy - r.top - vr.y) / vr.s / vh();
   if (x < 0 || x > 1 || y < 0 || y > 1) return;
   S.tmp.push([x, y]);
   const need = {fin: 2, box: 2, lane: 4, spot: 1, mark: 1}[S.mode];
@@ -304,13 +333,51 @@ ov.addEventListener('pointerdown', e => {
     if (S.mode === 'lane') S.lanes = S.tmp;
     if (S.mode === 'spot') S.spot = S.tmp[0];
     if (S.mode === 'mark') S.mark = S.tmp[0];
-    const m = S.mode; S.mode = null; S.tmp = []; setMode(null); S.mode = null;
+    const m = S.mode; setMode(null); S.mode = null;
     for (const b of ['bFin', 'bBox', 'bLane', 'bSpot', 'bMark']) $(b).classList.remove('on');
     if (m !== 'spot') saveCfg();
     prepROI(); status();
   }
   showHint(); draw();
+}
+ov.addEventListener('pointerdown', e => {
+  if (!v.videoWidth) return;
+  ov.setPointerCapture(e.pointerId);
+  PT.set(e.pointerId, [e.clientX, e.clientY]);
+  if (PT.size === 1) gest = {moved: false, sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, pinch: false};
+  else if (PT.size === 2) { const [a, b] = [...PT.values()]; gest.pinch = true; gest.d = Math.hypot(a[0] - b[0], a[1] - b[1]); gest.mx = (a[0] + b[0]) / 2; gest.my = (a[1] + b[1]) / 2; }
 });
+ov.addEventListener('pointermove', e => {
+  if (!PT.has(e.pointerId) || !gest) return;
+  PT.set(e.pointerId, [e.clientX, e.clientY]);
+  const r = ov.getBoundingClientRect();
+  if (PT.size >= 2) {
+    const [a, b] = [...PT.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+    const vr = viewRect(); VZ.cx -= (mx - gest.mx) / vr.s / vw(); VZ.cy -= (my - gest.my) / vr.s / vh(); clampView();
+    if (gest.d > 10) zoomAt(d / gest.d, mx - r.left, my - r.top); else applyView();
+    gest.d = d; gest.mx = mx; gest.my = my; gest.moved = true;
+  } else {
+    if (Math.hypot(e.clientX - gest.sx, e.clientY - gest.sy) > 10) gest.moved = true;
+    if (gest.moved && VZ.z > 1) { const vr = viewRect(); VZ.cx -= (e.clientX - gest.lx) / vr.s / vw(); VZ.cy -= (e.clientY - gest.ly) / vr.s / vh(); applyView(); }
+    gest.lx = e.clientX; gest.ly = e.clientY;
+  }
+});
+function ptEnd(e) {
+  if (!PT.has(e.pointerId)) return;
+  PT.delete(e.pointerId);
+  if (PT.size === 0 && gest) { if (!gest.moved && !gest.pinch && e.type === 'pointerup') tapAt(e.clientX, e.clientY); gest = null; }
+}
+ov.addEventListener('pointerup', ptEnd);
+ov.addEventListener('pointercancel', ptEnd);
+ov.addEventListener('wheel', e => { if (!v.videoWidth) return; e.preventDefault(); const r = ov.getBoundingClientRect(); zoomAt(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX - r.left, e.clientY - r.top); }, {passive: false});
+function zoomBtn(f) {
+  const cw = ov.clientWidth, ch = ov.clientHeight;
+  if (f > 1 && VZ.z === 1 && S.mode === 'box' && S.box) { const p = toScreen([(S.box[0][0] + S.box[1][0]) / 2, (S.box[0][1] + S.box[1][1]) / 2]); zoomAt(f, p[0], p[1]); return; }
+  zoomAt(f, cw / 2, ch / 2);
+}
+$('zIn').onclick = () => zoomBtn(1.6);
+$('zOut').onclick = () => zoomBtn(1 / 1.6);
+$('zR').onclick = () => { VZ.z = 1; VZ.cx = VZ.cy = 0.5; applyView(); };
 $('bFin').onclick = () => setMode('fin');
 $('bBox').onclick = () => setMode('box');
 $('bLane').onclick = () => setMode('lane');
@@ -433,9 +500,9 @@ async function openFile(f) {
 }
 function fitStage() { const st = $('stage'); if (v.videoWidth) st.style.height = Math.min(innerHeight * 0.68, 760, st.clientWidth * v.videoHeight / v.videoWidth) + 'px'; }
 addEventListener('resize', fitStage);
-v.addEventListener('resize', () => { fitStage(); prepROI(); draw(); });
+v.addEventListener('resize', () => { fitStage(); prepROI(); applyView(); });
 function afterOpen() {
-  fitStage();
+  fitStage(); applyView();
   $('empty').hidden = true; S.state = 'idle'; chip();
   if (!S.loopOn) { S.loopOn = true; v.requestVideoFrameCallback(onFrame); }
   prepROI(); status();
