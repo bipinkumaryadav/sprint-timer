@@ -32,3 +32,6 @@ place a cone or bag at a known distance (for example 30 or 50 m) before the fini
 - Strong shadows are filtered out, but check the finish frame.
 
 All processing runs on the phone. Settings and the list of runs are stored in the browser only.
+
+## Third-party
+`mediabunny.min.mjs` is [Mediabunny](https://github.com/Vanilagy/mediabunny) 1.66.2 (MPL-2.0), used to turn the phone recording into a normal MP4 before saving.

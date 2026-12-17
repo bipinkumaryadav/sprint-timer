@@ -732,12 +732,39 @@ function drawRec(t) {
   rx.font = `700 ${Math.round(u * 3.5)}px Manrope, system-ui, sans-serif`; rx.fillStyle = 'rgba(255,255,255,.85)'; rx.textBaseline = 'bottom';
   rx.fillText('Sprint timer  ' + new Date().toLocaleDateString(), u * 3, H - u * 3);
 }
+// Phone recorders write files without a proper length/index, so galleries cut them short.
+// Rewrite the recording as a normal MP4 (H.264 + AAC when the phone can) before saving.
+const MB_URL = new URL('mediabunny.min.mjs', location.href).href;  // mediabunny 1.66.2, MPL-2.0
+let MB = null;
+async function fixVideo(b) {
+  if (b._fixed) return b._fixed;
+  if (!MB) MB = await import(MB_URL);
+  const run = async aud => {
+    const input = new MB.Input({source: new MB.BlobSource(b), formats: MB.ALL_FORMATS});
+    const output = new MB.Output({format: new MB.Mp4OutputFormat({fastStart: 'in-memory'}), target: new MB.BufferTarget()});
+    const conv = await MB.Conversion.init({input, output, video: {codec: 'avc'}, audio: aud, showWarnings: false});
+    if (!conv.isValid) throw new Error('cannot convert');
+    await conv.execute();
+    return new Blob([output.target.buffer], {type: 'video/mp4'});
+  };
+  let out;
+  try { out = await run((await MB.canEncodeAudio('aac')) ? {codec: 'aac'} : {}); }
+  catch (e) { out = await run({discard: true}); }
+  b._fixed = out;
+  return out;
+}
+async function ready(b, btn) {
+  const old = btn.textContent; btn.textContent = 'Preparing video...'; btn.disabled = true;
+  try { return await fixVideo(b); }
+  catch (e) { console.log('fix failed', String(e)); return b; }
+  finally { btn.textContent = old; btn.disabled = false; }
+}
+function stamp() { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; }
 function vidFile(b, kind) { const ext = b.type.indexOf('mp4') > -1 ? 'mp4' : 'webm'; return new File([b], `sprint_${kind}_${stamp()}.${ext}`, {type: b.type.split(';')[0]}); }
 function dl(b, kind) { const f = vidFile(b, kind), a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); }
-$('bSaveVid').onclick = () => S.vidBlob && dl(S.vidBlob, 'raw');
-$('bSaveTim').onclick = () => S.timBlob && dl(S.timBlob, 'timer');
-$('bShare').onclick = async () => { try { await navigator.share({files: [vidFile(S.timBlob, 'timer')], title: 'Sprint ' + $('resT').textContent}); } catch (e) {} };
-function stamp() { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; }
+$('bSaveVid').onclick = async () => S.vidBlob && dl(await ready(S.vidBlob, $('bSaveVid')), 'raw');
+$('bSaveTim').onclick = async () => S.timBlob && dl(await ready(S.timBlob, $('bSaveTim')), 'timer');
+$('bShare').onclick = async () => { if (!S.timBlob) return; const b = await ready(S.timBlob, $('bShare')); try { await navigator.share({files: [vidFile(b, 'timer')], title: 'Sprint ' + $('resT').textContent}); } catch (e) {} };
 
 // ---------- results ----------
 function result() {
