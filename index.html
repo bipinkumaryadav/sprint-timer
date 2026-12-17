@@ -275,7 +275,7 @@ function spotDist(pN) {
 // ---------- drawing ----------
 function draw() {
   const dpr = devicePixelRatio || 1, cw = ov.clientWidth, ch = ov.clientHeight;
-  if (ov.width !== Math.round(cw * dpr)) { ov.width = Math.round(cw * dpr); ov.height = Math.round(ch * dpr); }
+  if (ov.width !== Math.round(cw * dpr) || ov.height !== Math.round(ch * dpr)) { ov.width = Math.round(cw * dpr); ov.height = Math.round(ch * dpr); }
   oc.setTransform(dpr, 0, 0, dpr, 0, 0); oc.clearRect(0, 0, cw, ch);
   if (!v.videoWidth) return;
   oc.lineCap = 'round'; oc.font = '700 13px Manrope,sans-serif';
@@ -499,7 +499,7 @@ async function openFile(f) {
   $('msg').textContent = 'Video loaded. Draw the finish line (pause anywhere to tap), then tap Arm: the video plays and is timed like live.';
 }
 function fitStage() { const st = $('stage'); if (v.videoWidth) st.style.height = Math.min(innerHeight * 0.68, 760, st.clientWidth * v.videoHeight / v.videoWidth) + 'px'; }
-addEventListener('resize', fitStage);
+addEventListener('resize', () => { fitStage(); applyView(); });
 v.addEventListener('resize', () => { fitStage(); prepROI(); applyView(); });
 function afterOpen() {
   fitStage(); applyView();
