@@ -16,7 +16,9 @@ Open: https://bipinkumaryadav.github.io/sprint-timer/ (Chrome on Android or Safa
    - **Tap GO**: someone taps GO on the phone.
 5. Tap **Arm**, go to the start, run. The clock stops when you cross the line.
 6. Check the start and finish frames under **Check the frames**; step a frame and tap **Use this frame** if needed.
-7. **Save video** saves the recording of the run.
+7. **Save video with timer** saves the run with the running clock, GO, FINISH and your time drawn in. **Share / save to gallery** appears on phones that support it. **Save raw video** saves the plain camera recording.
+
+Zoom: pinch the camera view or use + and −, drag with one finger to move. Zoom only changes what you see.
 
 ## Distance and the 100 m mark (optional)
 Tap 2 points on the left lane line and 2 on the right lane line, then enter the distance from the phone to the finish line.

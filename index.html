@@ -102,7 +102,9 @@ label{display:block;font-size:14px;color:var(--mut);margin:8px 0 4px}
       <table id="resTbl"></table>
       <div class="row" style="margin-top:8px">
         <button id="bCopy">Copy result</button>
-        <button id="bSaveVid" hidden>Save video</button>
+        <button id="bSaveTim" class="pri" hidden>Save video with timer</button>
+        <button id="bShare" hidden>Share / save to gallery</button>
+        <button id="bSaveVid" hidden>Save raw video</button>
       </div>
     </div>
 
@@ -565,6 +567,7 @@ function onFrame(now, md) {
   const t = clockOf(now, md);
   S.lastT = t;
   if (S.state === 'running' || S.state === 'armed') $('clock').textContent = S.state === 'running' ? ((t - S.tStart) / 1000).toFixed(2) : '0.00';
+  drawRec(t);
   if (!R) return;
   const live = S.state === 'armed' || S.state === 'running' || (S.state === 'done' && S.post > 0);
   // start box: compare with the frame ~0.2 s earlier; a sustained change means you moved
@@ -650,7 +653,7 @@ function startRun(t, why) {
 $('bGo').onclick = () => { if (S.state === 'armed') startRun(S.src === 'cam' ? performance.now() : v.currentTime * 1000, 'GO tap'); };
 function finishRun(t) {
   if (S.state !== 'running') return;
-  S.tFin = t; S.state = 'done'; chip(); S.post = 30;
+  S.tFin = t; S.state = 'done'; chip(); S.post = 45;
   $('clock').textContent = ((S.tFin - S.tStart) / 1000).toFixed(2);
   $('msg').textContent = 'Finished. Check the frames below if needed.';
   result();
@@ -663,6 +666,10 @@ $('bStop').onclick = () => {
   $('bArm').disabled = !S.fin; $('bGo').disabled = true;
   if (S.src === 'file' && S.state !== 'done') v.pause();
 };
+v.addEventListener('ended', () => {
+  if (S.state === 'done' && S.post > 0) { S.post = 0; endCapture(); }
+  else if (S.state === 'running' || S.state === 'armed') { S.state = S.state === 'running' ? 'idle' : 'idle'; chip(); stopRec(); $('msg').textContent = 'The video ended before the finish was detected. Check the finish line, or use Stop next time.'; $('bArm').disabled = !S.fin; $('bStop').disabled = true; }
+});
 function endCapture() {
   stopRec();
   if (S.src === 'file') v.pause();
@@ -671,24 +678,67 @@ function endCapture() {
 }
 
 // ---------- recording ----------
-function startRec() {
-  S.vidBlob = null; $('bSaveVid').hidden = true;
-  if (S.src !== 'cam' || !window.MediaRecorder || !S.stream) return;
-  try {
-    const types = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
-    const tp = types.find(x => MediaRecorder.isTypeSupported(x)) || '';
-    S.chunks = []; S.rec = new MediaRecorder(S.stream, tp ? {mimeType: tp, videoBitsPerSecond: 6e6} : undefined);
-    S.rec.ondataavailable = e => e.data.size && S.chunks.push(e.data);
-    S.rec.onstop = () => { S.vidBlob = new Blob(S.chunks, {type: S.rec.mimeType}); $('bSaveVid').hidden = false; };
-    S.rec.start(1000);
-  } catch (e) { S.rec = null; }
+const VTYPES = ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+const rc = document.createElement('canvas'), rx = rc.getContext('2d');
+let audDest = null;
+function mkRec(stream, bps, done) {
+  const tp = VTYPES.find(x => MediaRecorder.isTypeSupported(x)) || '';
+  const rec = new MediaRecorder(stream, tp ? {mimeType: tp, videoBitsPerSecond: bps} : undefined), ch = [];
+  rec.ondataavailable = e => e.data.size && ch.push(e.data);
+  rec.onstop = () => done(new Blob(ch, {type: rec.mimeType || tp || 'video/webm'}));
+  rec.start(1000);
+  return rec;
 }
-function stopRec() { if (S.rec && S.rec.state !== 'inactive') S.rec.stop(); }
-$('bSaveVid').onclick = () => {
-  if (!S.vidBlob) return;
-  const ext = S.vidBlob.type.indexOf('mp4') > -1 ? 'mp4' : 'webm';
-  const a = document.createElement('a'); a.href = URL.createObjectURL(S.vidBlob); a.download = `sprint_${stamp()}.${ext}`; document.body.appendChild(a); a.click(); a.remove();
-};
+function startRec() {
+  S.vidBlob = null; S.timBlob = null; $('bSaveVid').hidden = true; $('bSaveTim').hidden = true; $('bShare').hidden = true;
+  if (!window.MediaRecorder) return;
+  // raw camera video
+  if (S.src === 'cam' && S.stream) {
+    try { S.rec = mkRec(S.stream, 6e6, b => { S.vidBlob = b; $('bSaveVid').hidden = false; }); } catch (e) { S.rec = null; }
+  }
+  // video with the timer drawn in
+  try {
+    const sc = Math.min(1, 1280 / Math.max(vw(), vh()));
+    rc.width = Math.round(vw() * sc / 2) * 2; rc.height = Math.round(vh() * sc / 2) * 2;
+    const cs = rc.captureStream(30);
+    if (S.src === 'cam' && S.stream) for (const tr of S.stream.getAudioTracks()) cs.addTrack(tr);
+    if (S.src === 'file' && ac && v._src) { if (!audDest) { audDest = ac.createMediaStreamDestination(); v._src.connect(audDest); } for (const tr of audDest.stream.getAudioTracks()) cs.addTrack(tr); }
+    drawRec(S.lastT || 0);
+    S.trec = mkRec(cs, 5e6, b => { S.timBlob = b; $('bSaveTim').hidden = false; try { $('bShare').hidden = !(navigator.canShare && navigator.canShare({files: [vidFile(b, 'timer')]})); } catch (e) {} });
+  } catch (e) { S.trec = null; console.log('timer rec failed', e.message); }
+}
+function stopRec() {
+  if (S.rec && S.rec.state !== 'inactive') S.rec.stop();
+  if (S.trec && S.trec.state !== 'inactive') S.trec.stop();
+}
+function drawRec(t) {
+  if (!S.trec || S.trec.state !== 'recording' && t) return;
+  const W = rc.width, H = rc.height, u = Math.min(W, H) / 100;
+  rx.drawImage(v, 0, 0, W, H);
+  rx.lineCap = 'round';
+  if (S.fin) { rx.strokeStyle = S.tFin != null && t >= S.tFin ? '#1f9d55' : '#ff5a3c'; rx.lineWidth = Math.max(2, u * 0.7); rx.beginPath(); rx.moveTo(S.fin[0][0] * W, S.fin[0][1] * H); rx.lineTo(S.fin[1][0] * W, S.fin[1][1] * H); rx.stroke(); }
+  if (S.box && ($('startMode').value === 'move' || $('startMode').value === 'both')) { rx.strokeStyle = '#ffd84a'; rx.lineWidth = Math.max(1.5, u * 0.35); const a = S.box[0], b = S.box[1]; rx.strokeRect(Math.min(a[0], b[0]) * W, Math.min(a[1], b[1]) * H, Math.abs(b[0] - a[0]) * W, Math.abs(b[1] - a[1]) * H); }
+  let txt = '0.00', bg = 'rgba(16,20,24,.8)';
+  if (S.tStart != null && t >= S.tStart) txt = ((Math.min(t, S.tFin != null ? S.tFin : t) - S.tStart) / 1000).toFixed(2);
+  if (S.tFin != null && t >= S.tFin) bg = 'rgba(31,157,85,.92)';
+  rx.font = `800 ${Math.round(u * 13)}px Manrope, system-ui, sans-serif`; rx.textBaseline = 'top'; rx.textAlign = 'left';
+  const tw = rx.measureText(txt + ' s').width;
+  rx.fillStyle = bg; rx.fillRect(u * 3, u * 3, tw + u * 6, u * 17);
+  rx.fillStyle = '#fff'; rx.fillText(txt + ' s', u * 6, u * 5);
+  rx.font = `800 ${Math.round(u * 6)}px Manrope, system-ui, sans-serif`;
+  const badge = (label, col, y) => { const w = rx.measureText(label).width + u * 5; rx.fillStyle = col; rx.fillRect(u * 3, y, w, u * 9); rx.fillStyle = '#fff'; rx.fillText(label, u * 5.5, y + u * 1.6); };
+  if (S.tGun != null && t >= S.tGun && t - S.tGun < 1500) badge('GO (gun)', '#c4432d', u * 22);
+  else if (S.tStart != null && t >= S.tStart && t - S.tStart < 1500) badge('GO', '#c4432d', u * 22);
+  if (S.tMove != null && S.tGun != null && t >= S.tMove) badge(`Reaction ${((S.tMove - S.tGun) / 1000).toFixed(3)} s`, 'rgba(16,20,24,.8)', u * 33);
+  if (S.tFin != null && t >= S.tFin) badge('FINISH', '#1f9d55', u * 22);
+  rx.font = `700 ${Math.round(u * 3.5)}px Manrope, system-ui, sans-serif`; rx.fillStyle = 'rgba(255,255,255,.85)'; rx.textBaseline = 'bottom';
+  rx.fillText('Sprint timer  ' + new Date().toLocaleDateString(), u * 3, H - u * 3);
+}
+function vidFile(b, kind) { const ext = b.type.indexOf('mp4') > -1 ? 'mp4' : 'webm'; return new File([b], `sprint_${kind}_${stamp()}.${ext}`, {type: b.type.split(';')[0]}); }
+function dl(b, kind) { const f = vidFile(b, kind), a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); }
+$('bSaveVid').onclick = () => S.vidBlob && dl(S.vidBlob, 'raw');
+$('bSaveTim').onclick = () => S.timBlob && dl(S.timBlob, 'timer');
+$('bShare').onclick = async () => { try { await navigator.share({files: [vidFile(S.timBlob, 'timer')], title: 'Sprint ' + $('resT').textContent}); } catch (e) {} };
 function stamp() { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; }
 
 // ---------- results ----------
